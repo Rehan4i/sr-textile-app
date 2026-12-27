@@ -5,6 +5,19 @@ import Reports from "./Reports";
 
 const db = createClient();
 const TABS = ["Dashboard", "Daily Cutting", "Roll Allocation", "Employees", "Roll Submission", "Reports", "Settings"];
+const ICONS: Record<string, string> = {
+  Dashboard: "M3 11l9-8 9 8v10h-6v-6H9v6H3z",
+  "Daily Cutting": "M6 9a3 3 0 100-6 3 3 0 000 6zm0 12a3 3 0 100-6 3 3 0 000 6zM8.5 7.5L20 18M8.5 16.5L20 6",
+  "Roll Allocation": "M12 5v14M5 12h14",
+  Employees: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 010 7M18 15c3 1 4 3 4 6",
+  "Roll Submission": "M4 12l5 5L20 6",
+  Reports: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
+  Settings: "M4 7h16M4 17h16M9 4v6M15 14v6",
+  More: "M5 12h.01M12 12h.01M19 12h.01",
+  Logout: "M10 4H5v16h5M14 8l4 4-4 4M18 12H9",
+};
+const SHORT: Record<string, string> = { Dashboard: "Home", "Daily Cutting": "Cutting", "Roll Allocation": "Allot", Employees: "Staff", More: "More" };
+const Icon = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 shrink-0 fill-none stroke-current stroke-2" strokeLinecap="round" strokeLinejoin="round"><path d={ICONS[n]} /></svg>;
 const day = (d: string | Date) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const nice = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
@@ -27,6 +40,7 @@ export default function App() {
   const [tab, setTab] = useState(TABS[0]);
   const [data, setData] = useState<Record<string, any[]> | null>(null);
   const [msg, setMsg] = useState("");
+  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState(day(new Date()));
   const [emp, setEmp] = useState("");
@@ -71,16 +85,17 @@ export default function App() {
     run(db.from("roll_submissions").insert({ roll_id: r.id, employee_id: r.alloc.employee_id }), "Roll submitted");
 
   const rollTable = (list: any[], actions?: (r: any) => ReactNode) => (
-    <Table head={["Roll ID", "Cut date", "Color", "Quantity", "Employee", "Submitted", ""]}>
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {list.map((r) => (
-        <tr key={r.id} className={r.status === "GREEN" ? "bg-green-100" : "bg-red-100"}>
-          <td>{r.roll_number}</td><td>{nice(r.cutting_date)}</td><td>{r.color}</td><td>{r.quantity}</td>
-          <td>{name(r.alloc?.employee_id)}</td>
-          <td>{r.sub ? new Date(r.sub.submission_date).toLocaleString("en-IN") : "—"}</td>
-          <td>{actions?.(r)}</td>
-        </tr>))}
-      {!list.length && <tr><td colSpan={7}>No rolls here yet.</td></tr>}
-    </Table>);
+        <article key={r.id} className={`rounded-2xl border-l-8 p-4 shadow-sm ${r.status === "GREEN" ? "border-green-600 bg-green-100" : "border-red-600 bg-red-100"}`}>
+          <div className="flex items-baseline justify-between gap-2">
+            <b className="text-lg">{r.roll_number} · {r.color}</b><b className="text-xl whitespace-nowrap">{r.quantity} pcs</b></div>
+          <p className="text-sm">Cut {nice(r.cutting_date)} · {r.alloc ? name(r.alloc.employee_id) : "Not allotted"}</p>
+          {r.sub && <p className="text-sm">Submitted {new Date(r.sub.submission_date).toLocaleString("en-IN")}</p>}
+          <div className="mt-2 flex justify-end gap-2 empty:hidden">{actions?.(r)}</div>
+        </article>))}
+      {!list.length && <p className="rounded-2xl bg-white p-4 text-slate-500">No rolls here yet.</p>}
+    </div>);
   const submitButton = (r: any) => r.alloc && !r.sub && <button disabled={busy} onClick={() => submit(r)}>Submit full roll</button>;
 
   let body: ReactNode;
@@ -94,7 +109,7 @@ export default function App() {
     body = <>
       <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{cards.map(([l, v]) =>
-        <div key={l} className="border-t-4 border-teal-600 bg-white p-3">{l}<div className="text-2xl font-bold">{v}</div></div>)}</div>
+        <div key={l} className="rounded-2xl border-t-4 border-teal-600 bg-white p-4 text-sm text-slate-500 shadow-sm">{l}<div className="text-3xl font-bold text-blue-950">{v}</div></div>)}</div>
       <h2 className="font-bold">Cutting entries</h2>{rollTable(cut)}
       <h2 className="font-bold">Recent allocations</h2>
       {rollTable(rolls.filter((r) => r.alloc).sort((a, b) => b.alloc.created_at.localeCompare(a.alloc.created_at)).slice(0, 5))}
@@ -195,19 +210,43 @@ export default function App() {
       <p>{colors.map((c) => c.name).join(", ")}</p></>;
   }
 
+  const go = (t: string) => { setTab(t); setMsg(""); setEmp(""); setEdit(null); setMore(false); window.scrollTo(0, 0); };
+  const logout = async () => { await db.auth.signOut(); location.href = "/login"; };
+  const item = (t: string) => (
+    <button key={t} onClick={() => go(t)} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left ${t === tab ? "bg-teal-700 text-white" : "bg-transparent text-slate-200"}`}>
+      <Icon n={t} />{t}</button>);
+
   return (
     <div className="min-h-screen md:flex">
-      <nav className="flex flex-wrap gap-1 bg-blue-950 p-3 md:w-52 md:flex-col">
-        <strong className="p-2 text-xl text-white">SR Textile</strong>
-        {TABS.map((t) => <button key={t} className={`text-left ${t === tab ? "" : "bg-transparent"}`}
-          onClick={() => { setTab(t); setMsg(""); setEmp(""); setEdit(null); }}>{t}</button>)}
-        <button className="bg-transparent text-left" onClick={async () => { await db.auth.signOut(); location.href = "/login"; }}>Logout</button>
+      <nav className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-1 bg-blue-950 p-3 md:flex">
+        <strong className="p-3 text-xl text-white">SR Textile</strong>
+        {TABS.map(item)}
+        <button className="flex items-center gap-3 bg-transparent px-3 py-3 text-slate-200" onClick={logout}><Icon n="Logout" />Logout</button>
       </nav>
-      <main className="min-w-0 flex-1 space-y-4 p-4">
-        <h1 className="text-2xl font-bold text-blue-950">{tab}</h1>
-        {msg && <p role="status" className="border-l-4 border-blue-950 bg-white p-2">{msg}</p>}
-        {body}
-      </main>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-10 bg-blue-950 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+12px)] text-white md:hidden">
+          <p className="text-sm text-teal-300">SR Textile</p>
+          <h1 className="text-xl font-bold">{tab}</h1>
+        </header>
+        <main className="space-y-4 p-4 pb-28 md:p-6">
+          <h1 className="hidden text-2xl font-bold text-blue-950 md:block">{tab}</h1>
+          {msg && <p role="status" className="rounded-xl border-l-4 border-teal-700 bg-white p-3">{msg}</p>}
+          {body}
+        </main>
+      </div>
+      {more && <div className="fixed inset-x-3 bottom-24 z-20 grid gap-1 rounded-2xl bg-blue-950 p-3 shadow-xl md:hidden">
+        {["Roll Submission", "Reports", "Settings"].map(item)}
+        <button className="flex items-center gap-3 bg-transparent px-3 py-3 text-slate-200" onClick={logout}><Icon n="Logout" />Logout</button>
+      </div>}
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 items-center border-t border-slate-200 bg-white px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+8px)] md:hidden">
+        {["Dashboard", "Daily Cutting", "Roll Allocation", "Employees", "More"].map((t) => {
+          const on = t === "More" ? more || ["Roll Submission", "Reports", "Settings"].includes(tab) : t === tab && !more;
+          const plus = t === "Roll Allocation";
+          return <button key={t} onClick={() => (t === "More" ? setMore(!more) : go(t))} aria-label={t}
+            className={`flex flex-col items-center gap-1 rounded-2xl px-1 py-2 text-xs ${plus ? "bg-teal-700 text-white" : on ? "bg-teal-50 text-teal-700" : "bg-transparent text-slate-500"}`}>
+            <Icon n={t} />{SHORT[t]}</button>;
+        })}
+      </nav>
     </div>
   );
 }
